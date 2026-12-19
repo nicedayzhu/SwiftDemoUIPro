@@ -363,3 +363,9 @@ Before handing off a change:
 5. Run `git diff --check` and review `git status --short`.
 6. Update English/Chinese docs, translations, notices, version/release instructions, and this file when applicable.
 7. Report exact tests, artifacts, remaining limitations, and commit hash (if committed).
+
+Local fork:
+
+DemoLibrary.h owns browsing. PlaybackProcess.h tracks only a newly observed CS2 at the selected path. Keep all launch and cleanup guards intact. The worker prepares the files, the UI checks cancellation and launches, and both stop buttons share the same handler. Appearance.h supplies the wallpaper and color transformation.
+
+V4 uses native draggable targets. Run node tests/resize_smoke.js and node tests/test_demo_voice_mask.js after changing the drag interaction. Rebuild the VPK using tools/build_resizable_menu.py with Python lz4 and the original v0.1.8 archive. Check that the repacked VXML and JS expose the same three drag targets.

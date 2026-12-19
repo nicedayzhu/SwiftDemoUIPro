@@ -1606,3 +1606,16 @@
 	text-shadow: 1px 1px 1px #000000d0;
 	text-overflow: ellipsis;
 }
+
+.swift-demo-voice-dock.collapsed.mini,
+.swift-demo-voice-drag-ghost.compact.mini
+{
+	width: 104px;
+}
+
+.mini .swift-demo-voice__title-block,
+.mini .swift-demo-voice__count,
+.mini .swift-demo-voice-drag-ghost__label
+{
+	visibility: collapse;
+}

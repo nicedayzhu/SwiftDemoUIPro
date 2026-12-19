@@ -110,3 +110,7 @@ Swift DemoUI Pro 是一款非官方的 Counter-Strike 2 Demo 与 HLTV 回放客�
 <a href="https://afdian.com/a/nicedayzhu"><img src="launcher/assets/afdian_button.png" alt="在爱发电赞助我" height="46"></a>
 
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/K6C623WHCQ)
+
+### 本地录像管理版
+
+参阅 Manager_CN.txt。按文件修改时间排列，支持搜索、排序、收藏、历史、重命名。可取消启动，或在本次回放中直接停止 CS2，游戏退出后自动恢复。侧栏提供夜间模式、壁纸和遮罩强度。V4 通过原生可拖动标题栏和角标移动、缩放面板。展开默认 68%，收起默认 87%。单击角标循环调整，右键复位。先用 python -m pip install lz4 安装依赖，再用 python tools/build_resizable_menu.py 原版0.1.8.vpk 新版.vpk 重新打包。

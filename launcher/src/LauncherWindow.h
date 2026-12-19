@@ -4,7 +4,10 @@
 #include "UpdateService.h"
 
 #include <QMainWindow>
+#include "PlaybackProcess.h"
+#include <atomic>
 
+class DemoLibrary;
 class QCloseEvent;
 class QCheckBox;
 class QComboBox;
@@ -64,6 +67,12 @@ private:
     void openAdvancedLaunchOptionsDialog();
 
     Cs2Paths paths_;
+    DemoLibrary *library_ = nullptr;
+    PlaybackProcess playback_;
+    std::atomic_bool cancel_{false};
+    bool night_=true;
+    QString wallpaper_;
+    int shade_=65;
     QString demoPath_;
     QString demoArchiveEntry_;
     qint64 demoSize_ = 0;
@@ -97,6 +106,7 @@ private:
     QPushButton *chooseCs2Button_ = nullptr;
     QPushButton *installButton_ = nullptr;
     QPushButton *startButton_ = nullptr;
+    QPushButton *quickStop_=nullptr;
     QPushButton *stopButton_ = nullptr;
     QPushButton *checkUpdateButton_ = nullptr;
     QPushButton *launcherUpdateButton_ = nullptr;

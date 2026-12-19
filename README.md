@@ -110,3 +110,7 @@ If Swift DemoUI Pro is useful to you, you can support continued development on A
 <a href="https://afdian.com/a/nicedayzhu"><img src="launcher/assets/afdian_button.png" alt="Support me on Afdian" height="46"></a>
 
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/K6C623WHCQ)
+
+### Local recording manager build
+
+Choose a folder to list recordings by local modification time. Click a star to save a favorite. Rename affects the original file. History lists the last 100 launch requests. Cancel preparation or click Stop CS2 while waiting for Steam or during playback. Keep the launcher open. Normal shutdown is requested when a window appears. Force quit requires separate confirmation. Only restore files after the game exits. The sidebar offers persistent night mode, custom image and overlay controls. V4 uses native draggable panels for the speaker, title and lower-right grip. The open and folded defaults are 68% and 87%. Click the grip to step through sizes or right-click to reset. Install the Python lz4 package before repacking. To rebuild from the original v0.1.8 VPK, run python tools/build_resizable_menu.py upstream.vpk custom.vpk.
