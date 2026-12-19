@@ -70,6 +70,9 @@ qt_add_executable(SwiftDemoLauncher WIN32
     src/main.cpp
     src/LauncherWindow.cpp
     src/LauncherWindow.h
+    src/DemoLibrary.h
+    src/Appearance.h
+    src/PlaybackProcess.h
     assets/launcher_assets.qrc
 )
 if(WIN32)
@@ -116,6 +119,7 @@ qt_add_translations(SwiftDemoLauncher
     SOURCES
         src/LauncherWindow.cpp
         src/LauncherWindow.h
+        src/DemoLibrary.h
         src/Cs2Manager.cpp
         src/Cs2Manager.h
         src/UpdateService.cpp

@@ -169,7 +169,7 @@
 					<Panel id="SwiftDemoVoiceDragHandle" class="swift-demo-voice__drag-handle" draggable="true" hittest="true" hittestchildren="false">
 						<Image class="swift-demo-voice__brand-icon" src="s2r://panorama/images/icons/ui/unmuted.vsvg" />
 					</Panel>
-					<Panel id="SwiftDemoVoiceHeaderToggle" class="swift-demo-voice__header-toggle" hittest="true" hittestchildren="false" onactivate="SwiftDemoVoice.ToggleOpen()">
+					<Panel id="SwiftDemoVoiceHeaderToggle" class="swift-demo-voice__header-toggle" draggable="true" hittest="true" hittestchildren="false" onactivate="SwiftDemoVoice.ToggleOpen()" oncontextmenu="SwiftDemoVoice.ToggleCompactSize()">
 						<Panel class="swift-demo-voice__title-block" hittest="false">
 							<Label class="swift-demo-voice__title" text="#SwiftDemoVoice_Title" />
 							<Label class="swift-demo-voice__subtitle" text="#SwiftDemoVoice_Subtitle" />
@@ -229,6 +229,7 @@
 				</Panel>
 				</Panel>
 			</Panel>
+			<Panel id="SwiftResizeGrip" draggable="true" hittest="true" hittestchildren="false" />
 		</Panel>
 	</CSGOHudDemoController>
 </root>

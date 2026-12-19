@@ -363,6 +363,48 @@
 </context>
 <context>
     <name>LauncherWindow</name>
+    <message><source>Day mode</source><translation>日间模式</translation></message>
+    <message><source>Drag a divider to resize. Double-click to fit.</source><translation>拖动分隔线调整列宽，双击自动适应内容。</translation></message>
+    <message><source>This session cannot be used for normal matchmaking. To cancel or exit, use the stop button in this launcher.
+
+The launcher does not change permanent Steam launch options.</source><translation>本次回放不能用于正常匹配。选错录像时，直接点击启动器中的“取消启动”或“停止 CS2”。
+
+启动器不会更改 Steam 永久启动项。</translation></message>
+    <message><source>Night mode</source><translation>夜间模式</translation></message>
+    <message><source>Wallpaper…</source><translation>选择壁纸…</translation></message>
+    <message><source>Clear</source><translation>清除</translation></message>
+    <message><source>Wallpaper overlay</source><translation>壁纸遮罩</translation></message>
+    <message><source>Cannot read this picture.</source><translation>无法读取图片，请换一张图片试试。</translation></message>
+    <message><source>Force quit CS2</source><translation>强制结束 CS2</translation></message>
+    <message><source>CS2 has not exited. Force quit this playback? Unsaved game settings may be lost.</source><translation>CS2 尚未退出，是否强制结束本次回放？未保存的游戏设置可能丢失。</translation></message>
+    <message><source>Stop CS2</source><translation>停止 CS2</translation></message>
+    <message><source>Could not close CS2. Check game permissions.</source><translation>未能关闭 CS2，请检查游戏与启动器的权限。</translation></message>
+    <message><source>No new CS2 process was verified. Check Steam before restoring.</source><translation>未确认本次启动的 CS2 进程。恢复前请在 Steam 查看启动状态。</translation></message>
+    <message><source>Canceling…</source><translation>正在取消…</translation></message>
+    <message><source>Cancel launch</source><translation>取消启动</translation></message>
+    <message><source>Stopping…</source><translation>正在停止…</translation></message>
+    <message><source>Launch canceled. Finishing the current file operation…</source><translation>已取消启动，正在完成当前文件操作…</translation></message>
+    <message><source>Waiting for CS2 to close before restoring files…</source><translation>等待 CS2 退出，随后自动恢复游戏文件…</translation></message>
+    <message><source>Waiting for Steam. You can stop now.</source><translation>正在等待 Steam 启动游戏，现在就可以点击停止。</translation></message>
+    <message><source>Stop CS2 here to restore the game and select another recording.</source><translation>点“停止 CS2”即可退出本次回放，自动恢复后可重新选择录像。</translation></message>
+
+    <message><source>Search recordings (%1)</source><translation>搜索录像（%1）</translation></message>
+    <message><source>Folder…</source><translation>选择文件夹…</translation></message>
+    <message><source>All files</source><translation>本目录</translation></message>
+    <message><source>Favorites</source><translation>收藏</translation></message>
+    <message><source>History</source><translation>历史记录</translation></message>
+    <message><source>Refresh list</source><translation>刷新</translation></message>
+    <message><source>Rename…</source><translation>重命名…</translation></message>
+    <message><source>New name without extension</source><translation>新名称（无需扩展名）</translation></message>
+    <message><source>Cannot rename. Check the name and file permissions.</source><translation>无法重命名，请检查文件名和权限。</translation></message>
+    <message><source>Recording</source><translation>录像文件</translation></message>
+    <message><source>Saved (modified)</source><translation>保存时间（修改）</translation></message>
+    <message><source>Playback session ended.</source><translation>播放会话已结束。</translation></message>
+    <message><source>Switch recording</source><translation>切换录像</translation></message>
+    <message><source>Copy this command and paste it into the CS2 developer console (~), then press Enter. Speaker indicators may still reflect the first recording.</source><translation>复制下方命令，切回 CS2，按 ~ 打开开发者控制台，粘贴并回车。说话人提示可能仍对应第一场录像。</translation></message>
+    <message><source>Copy command</source><translation>复制命令</translation></message>
+    <message><source>Select another recording and use Switch recording. Keep CS2 open.</source><translation>选择另一场录像，点击“切换录像”，无需退出 CS2。</translation></message>
+
     <message>
         <location filename="../src/LauncherWindow.cpp" line="+431"/>
         <source>CS2 Demo Tool</source>

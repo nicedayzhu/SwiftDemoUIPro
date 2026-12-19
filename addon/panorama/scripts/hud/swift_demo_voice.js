@@ -32,7 +32,7 @@ var SwiftDemoVoice = (function () {
 	var _customPositionRatioY = 0;
 	var _panelWidth = 360;
 	var _panelHeight = 650;
-	var _compactWidth = 360;
+	var _compactWidth = 104;
 	var _compactHeight = 56;
 	var _screenPadding = 12;
 	var _snapDistance = 24;
@@ -143,10 +143,168 @@ var SwiftDemoVoice = (function () {
 		};
 	}
 
+	// Native draggable panels are declared in the layout, as for the speaker.
+	var _defaultOpen = 0.68, _defaultClosed = 0.87;
+	var _openScale = _defaultOpen, _closedScale = _defaultClosed;
+	var _sizing = null, _grip = null, _overGrip = false;
+	var _suppressClick = false, _moving = false, _movedTitle = false;
+	function _Scale() { return _isOpen ? _openScale : _closedScale; }
+
+	function _PaintGrip() {
+		if (!_grip) return;
+		_grip.visible = !_moving;
+		var side = _isOpen ? 31 : 17;
+		_grip.style.width = side + "px";
+		_grip.style.height = side + "px";
+		// Fade only the two strokes, never disable the hit target.
+		for (var i = 0; i < 2; ++i) {
+			var stroke = _Panel("SwiftGripStroke" + i);
+			if (!stroke) continue;
+			stroke.style.opacity = (_overGrip || _sizing) ? "1" : (_isOpen ? "0.58" : "0");
+			stroke.style.width = (i === 0 ? (_isOpen ? 18 : 11) : (_isOpen ? 10 : 6)) + "px";
+		}
+	}
+
+	function _PaintScale() {
+		var dock = _Panel("SwiftDemoVoiceDock");
+		if (!dock || !dock.style) return;
+		dock.style.transformOrigin = "0% 0%";
+		dock.style.transform = "scaleX(" + _Scale() + ") scaleY(" + _Scale() + ")";
+		dock.style.width = (_isOpen ? _panelWidth : _compactWidth) + "px";
+		var header = _Panel("SwiftDemoVoiceHeaderToggle");
+		var count = _Panel("SwiftDemoVoiceCount");
+		var mini = !_isOpen && _compactWidth === 104;
+		if (count) count.visible = !mini;
+		if (header && header.GetChild && header.GetChild(0)) header.GetChild(0).visible = !mini;
+		_PaintGrip();
+	}
+
+	function _SetScale(value) {
+		if (_isOpen) _openScale = value;
+		else _closedScale = value;
+		_PaintScale();
+	}
+
+	function _ResizeFrame(state, ghost) {
+		if (!state || state !== _sizing || !ghost || state.open !== _isOpen) return;
+		var m = _ViewportMetrics();
+		if (!m || (ghost.IsValid && !ghost.IsValid())) return;
+		var gx = Number(ghost.actualxoffset), gy = Number(ghost.actualyoffset);
+		if (!isFinite(gx) || !isFinite(gy) || (gx === 0 && gy === 0)) return;
+		// DragStart hands off a panel that follows the pointer. Its upper left
+		// is in physical pixels. Read it again on DragEnd even for short drags.
+		var x = (gx - (Number(m.context.actualxoffset) || 0)) / m.scaleX;
+		var y = (gy - (Number(m.context.actualyoffset) || 0)) / m.scaleY;
+		var dx = (x - state.x + state.inset) / state.w - state.initial;
+		var dy = (y - state.y + state.inset) / state.h - state.initial;
+		// A purely horizontal or vertical pull should be effective too.
+		var delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+		var cap = Math.min(_isOpen ? 1.15 : 1.45, (m.width-state.x-_screenPadding)/state.w,
+			(m.height-state.y-_screenPadding)/state.h);
+		var scale = Math.round(100 * _Clamp(state.initial + delta, _isOpen ? 0.40 : 0.60, cap)) / 100;
+		if (scale !== _Scale()) _SetScale(scale);
+		state.label.text = Math.round(scale * 100) + "%";
+	}
+
+	function _BeginResize(id, drag) {
+		var dock = _Panel("SwiftDemoVoiceDock"), m = _ViewportMetrics();
+		if (!drag || !m || !dock || _sizing || _moving) return false;
+		var x = _customPosition ? _customPositionX : Number(dock.actualxoffset)/m.scaleX;
+		var y = _customPosition ? _customPositionY : Number(dock.actualyoffset)/m.scaleY;
+		if (!isFinite(x) || !isFinite(y) || !_ApplyCustomPosition(x, y, false)) return false;
+		var ghost = $.CreatePanel("Panel", m.context, "SwiftResizeHint");
+		var label = $.CreatePanel("Label", ghost, "SwiftResizePercent");
+		ghost.style.width = "62px";
+		ghost.style.height = "28px";
+		ghost.style.backgroundColor = "#162332ee";
+		label.style.color = "#e7f1ff";
+		label.style.fontSize = "16px";
+		label.style.horizontalAlign = "center";
+		label.style.verticalAlign = "center";
+		label.text = Math.round(100 * _Scale()) + "%";
+		drag.displayPanel = ghost;
+		drag.offsetX = 0;
+		drag.offsetY = 0;
+		drag.removePositionBeforeDrop = false;
+		_suppressClick = true;
+		var state = _sizing = { ghost: ghost, label: label, x: _customPositionX, y: _customPositionY,
+			open: _isOpen, initial: _Scale(), inset: (_isOpen ? 12 : 7) * _Scale(),
+			w: _isOpen ? _panelWidth : _compactWidth, h: _isOpen ? _panelHeight : _compactHeight };
+		function tick() {
+			if (state !== _sizing) return;
+			if (ghost.IsValid && !ghost.IsValid()) { _EndResize(id, null); return; }
+			_ResizeFrame(state, ghost);
+			$.Schedule(0.016, tick);
+		}
+		$.Schedule(0.016, tick);
+		return true;
+	}
+
+	function _EndResize(id, ghost) {
+		var state = _sizing;
+		if (!state) return;
+		try {
+			_ResizeFrame(state, ghost || state.ghost);
+		} finally {
+			_sizing = null;
+			_overGrip = false;
+			_DeleteDragGhost(state.ghost);
+			_ClampCustomPosition();
+			_PaintGrip();
+			$.Schedule(0.12, function () { if (!_sizing) _suppressClick = false; });
+		}
+	}
+
+	function _StepSize() {
+		if (_suppressClick || _moving || _sizing) return;
+		var levels = _isOpen ? [0.50, 0.60, 0.68, 0.80, 1] : [0.70, 0.87, 1];
+		var next = levels[levels.length - 1];
+		for (var i = levels.length - 1; i >= 0; --i) {
+			if (_Scale() > levels[i] + 0.005) { next = levels[i]; break; }
+		}
+		_SetScale(next);
+		_ClampCustomPosition();
+	}
+
+	function _SetupResize() {
+		if (_grip || !$.CreatePanel || !$.RegisterEventHandler) return;
+		var grip = _Panel("SwiftResizeGrip");
+		if (!grip) return; // The menu's onload may run before its last sibling exists.
+		$.RegisterEventHandler("DragStart", grip, _BeginResize);
+		$.RegisterEventHandler("DragEnd", grip, _EndResize);
+		_grip = grip;
+		grip.style.horizontalAlign = "right";
+		grip.style.verticalAlign = "bottom";
+		grip.style.zIndex = "100";
+		grip.style.cursor = "move";
+		grip.SetPanelEvent("onmouseover", function () { _overGrip = true; _PaintGrip(); });
+		grip.SetPanelEvent("onmouseout", function () { _overGrip = false; _PaintGrip(); });
+		grip.SetPanelEvent("onactivate", _StepSize);
+		grip.SetPanelEvent("oncontextmenu", function () {
+			if (_sizing) return;
+			_SetScale(_isOpen ? _defaultOpen : _defaultClosed);
+			_ClampCustomPosition();
+		});
+		var toggle = _Panel("SwiftDemoVoiceHeaderToggle");
+		if (toggle) toggle.SetPanelEvent("oncontextmenu", ToggleCompactSize);
+		for (var i = 0; i < 2; ++i) {
+			var line = $.CreatePanel("Panel", grip, "SwiftGripStroke" + i);
+			line.hittest = false;
+			line.style.horizontalAlign = "right";
+			line.style.verticalAlign = "bottom";
+			line.style.height = "2px";
+			line.style.marginRight = "3px";
+			line.style.marginBottom = i === 0 ? "10px" : "5px";
+			line.style.backgroundColor = "#d2deea";
+			line.style.transform = "rotateZ(-45deg)";
+		}
+		_PaintGrip();
+	}
+
 	function _CurrentPanelSize() {
 		return {
-			width: _isOpen ? _panelWidth : _compactWidth,
-			height: _isOpen ? _panelHeight : _compactHeight
+			width: (_isOpen ? _panelWidth : _compactWidth) * _Scale(),
+			height: (_isOpen ? _panelHeight : _compactHeight) * _Scale()
 		};
 	}
 
@@ -234,7 +392,10 @@ var SwiftDemoVoice = (function () {
 		if (!drag || !$.CreatePanel) return false;
 		var context = _Context();
 		var dock = _Panel("SwiftDemoVoiceDock");
-		if (!context || !dock) return false;
+		if (!context || !dock || _sizing || _moving) return false;
+		_moving = true;
+		_movedTitle = targetId === "SwiftDemoVoiceHeaderToggle";
+		_PaintGrip();
 
 		// Hard-hide the source before the preview panel exists. This avoids
 		// Panorama's normal drag-source treatment, which intentionally leaves a
@@ -244,7 +405,11 @@ var SwiftDemoVoice = (function () {
 		_DeleteDragGhost(_Panel("SwiftDemoVoiceDragGhost"));
 		var ghost = $.CreatePanel("Panel", context, "SwiftDemoVoiceDragGhost");
 		ghost.AddClass("swift-demo-voice-drag-ghost");
+		ghost.style.transformOrigin = "0% 0%";
+		ghost.style.transform = "scaleX(" + _Scale() + ") scaleY(" + _Scale() + ")";
+		ghost.style.width = (_isOpen ? _panelWidth : _compactWidth) + "px";
 		if (!_isOpen) ghost.AddClass("compact");
+		if (!_isOpen && _compactWidth === 104) ghost.AddClass("mini");
 		var header = $.CreatePanel("Panel", ghost, "SwiftDemoVoiceDragGhostHeader");
 		header.AddClass("swift-demo-voice-drag-ghost__header");
 		var icon = $.CreatePanel("Panel", header, "SwiftDemoVoiceDragGhostIcon");
@@ -259,8 +424,8 @@ var SwiftDemoVoice = (function () {
 		target.text = _Localize("#SwiftDemoVoice_DragPreview");
 
 		drag.displayPanel = ghost;
-		drag.offsetX = 26;
-		drag.offsetY = 27;
+		drag.offsetX = (_movedTitle ? (_isOpen ? 175 : _compactWidth - 25) : 26) * _Scale();
+		drag.offsetY = 27 * _Scale();
 		drag.removePositionBeforeDrop = false;
 		return true;
 	}
@@ -282,6 +447,9 @@ var SwiftDemoVoice = (function () {
 		_DeleteDragGhost(ghost);
 		_SetClass(dock, "dragging", false);
 		_SetDragSourceVisible(true);
+		_moving = false;
+		_PaintGrip();
+		$.Schedule(0.12, function () { if (!_moving) _movedTitle = false; });
 	}
 
 	function _SetupDragging() {
@@ -290,6 +458,13 @@ var SwiftDemoVoice = (function () {
 		if (!handle) return;
 		$.RegisterEventHandler("DragStart", handle, _BeginDrag);
 		$.RegisterEventHandler("DragEnd", handle, _EndDrag);
+		var title = _Panel("SwiftDemoVoiceHeaderToggle");
+		if (title) {
+			$.RegisterEventHandler("DragStart", title, function (id, drag) {
+				return _BeginDrag("SwiftDemoVoiceHeaderToggle", drag);
+			});
+			$.RegisterEventHandler("DragEnd", title, _EndDrag);
+		}
 		_dragEventsRegistered = true;
 	}
 
@@ -1194,14 +1369,21 @@ var SwiftDemoVoice = (function () {
 		_isOpen = !!open;
 		var menu = _Panel("SwiftDemoVoiceMenu");
 		var dock = _Panel("SwiftDemoVoiceDock");
+		_SetClass(dock, "mini", !open && _compactWidth === 104);
 		_SetClass(menu, "collapsed", !_isOpen);
 		_SetClass(dock, "collapsed", !_isOpen);
+		try { _PaintScale(); } catch (e) { $.Msg("[SwiftDemoVoice] scale: " + e); }
 		if (!_isOpen) _SetRoundPickerOpen(false);
 		if (_customPosition) $.Schedule(0.0, _ClampCustomPosition);
 	}
 
+	function ToggleCompactSize() {
+		_compactWidth = _compactWidth === 104 ? 360 : 104;
+		_SetOpen(false);
+	}
+
 	function ToggleOpen() {
-		_SetOpen(!_isOpen);
+		if (!_moving && !_movedTitle && !_sizing) _SetOpen(!_isOpen);
 	}
 
 	function _MountNativeMenuToggle() {
@@ -1237,6 +1419,7 @@ var SwiftDemoVoice = (function () {
 		var isDemo = _IsDemoPlayback();
 		var menu = _Panel("SwiftDemoVoiceMenu");
 		if (!_nativeMenuToggleMounted) _MountNativeMenuToggle();
+		if (!_grip) { try { _SetupResize(); } catch (e) { $.Msg("[SwiftDemoVoice] grip: " + e); } }
 		_UpdateViewportClass();
 		// CSGOHudDemoController itself is hidden by the engine outside demo playback.
 		// Keep this child visible and refresh data even if one demo-state API lags.
@@ -1269,6 +1452,7 @@ var SwiftDemoVoice = (function () {
 		_UpdateViewportClass();
 		_SetClass(_Panel("SwiftDemoVoiceMenu"), "demo-active", true);
 		_SetupDragging();
+		try { _SetupResize(); } catch (e) { $.Msg("[SwiftDemoVoice] resize grip: " + e); }
 		_MountNativeMenuToggle();
 		_SetMenuVisible(true);
 		_SetOpen(true);
@@ -1299,6 +1483,7 @@ var SwiftDemoVoice = (function () {
 		ToggleRoundPicker: ToggleRoundPicker,
 		Refresh: Refresh,
 		ToggleOpen: ToggleOpen,
+		ToggleCompactSize: ToggleCompactSize,
 		ToggleMenuVisible: ToggleMenuVisible,
 		ResetPosition: ResetPosition,
 		OnLoad: OnLoad

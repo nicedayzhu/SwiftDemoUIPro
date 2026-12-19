@@ -423,6 +423,12 @@ if (startupClasses["demo-active"] !== true || startupClasses.collapsed !== false
 	|| !menuToggleOrder || menuToggleOrder.child !== menuTogglePanel || menuToggleOrder.sibling !== speedControlsPanel) {
 	throw new Error("self-start must make the menu visible and expanded");
 }
+context.SwiftDemoVoice.ToggleOpen();
+if (!dockClasses.mini || !dockClasses.collapsed) throw new Error("mini size missing");
+context.SwiftDemoVoice.ToggleCompactSize();
+if (dockClasses.mini || !dockClasses.collapsed) throw new Error("wide size missing");
+context.SwiftDemoVoice.ToggleCompactSize();
+context.SwiftDemoVoice.ToggleOpen();
 if (context.SwiftDemoVoice.TogglePlayerAvatarMode() !== true
 	|| startupClasses["avatar-mode"] !== true || avatarModeClasses.selected !== true || avatarTogglePanel.selected !== true) {
 	throw new Error("avatar checkbox must show Steam avatars beside player names");

@@ -1,4 +1,11 @@
+#include <QStyleHints>
+#include <QLibrary>
+#include "Appearance.h"
+#include <QSlider>
 #include "LauncherWindow.h"
+#include "DemoLibrary.h"
+#include <QClipboard>
+#include <QScrollArea>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -347,7 +354,7 @@ LauncherWindow::LauncherWindow(QWidget *parent)
     setWindowTitle(QStringLiteral("Swift DemoUI Pro"));
     setWindowIcon(QIcon(makeLogo()));
     setMinimumSize(920, 640);
-    resize(1000, 720);
+    resize(1080, 790);
     setAcceptDrops(true);
 
     translator_ = new QTranslator(this);
@@ -373,6 +380,9 @@ LauncherWindow::LauncherWindow(QWidget *parent)
         updateStatus_->setText(tr("Downloading DemoUI update... %1%").arg(percent));
     });
 
+    night_=settings.value("nightMode",true).toBool();
+    wallpaper_=settings.value("wallpaper").toString();
+    shade_=qBound(15,settings.value("wallpaperShade",65).toInt(),95);
     buildInterface();
     applyStyle();
     detectEnvironment();
@@ -405,7 +415,8 @@ LauncherWindow::LauncherWindow(QWidget *parent)
 
 void LauncherWindow::buildInterface()
 {
-    auto *central = new QWidget(this);
+    auto *central = new Backdrop(this);
+    central->load(wallpaper_);
     central->setObjectName(QStringLiteral("Root"));
     auto *shell = new QHBoxLayout(central);
     shell->setContentsMargins(0, 0, 0, 0);
@@ -457,6 +468,13 @@ void LauncherWindow::buildInterface()
     navMenuButton_->setProperty("pageIndex", 1);
     sideLayout->addWidget(navReplayButton_);
     sideLayout->addWidget(navMenuButton_);
+    quickStop_=new QPushButton(sidebar);
+    quickStop_->setObjectName("StopButton");
+    quickStop_->setProperty("live",true);
+    quickStop_->setMinimumHeight(40);
+    quickStop_->hide();
+    connect(quickStop_,&QPushButton::clicked,this,&LauncherWindow::stopWatchingDemo);
+    sideLayout->addWidget(quickStop_);
     sideLayout->addStretch(1);
 
     auto *moreCaption = new QLabel(tr("More"), sidebar);
@@ -466,11 +484,72 @@ void LauncherWindow::buildInterface()
     navAboutButton_->setProperty("pageIndex", 2);
     sideLayout->addWidget(navAboutButton_);
 
+    auto *night=new ThemeSwitch(night_?tr("Night mode"):tr("Day mode"),night_,sidebar);
+    night->setObjectName("Night");
+    night->setChecked(night_);
+    sideLayout->addWidget(night);
+    connect(night,&QCheckBox::toggled,this,[this,night,central](bool on){
+        const QPixmap before=central->grab();
+        night->setText(on?tr("Night mode"):tr("Day mode"));
+        night_=on;
+        QSettings("SwiftTools","SwiftDemoLauncher").setValue("nightMode",on);
+        applyStyle();
+        fadeTheme(central,night,before);
+    });
+    auto *wallRow=new QHBoxLayout;
+    auto *pick=new QPushButton(tr("Wallpaper…"),sidebar);
+    auto *reset=new QPushButton(tr("Clear"),sidebar);
+    pick->setObjectName("Wallpaper");
+    reset->setObjectName("Wallpaper");
+    wallRow->addWidget(pick,1);
+    wallRow->addWidget(reset);
+    sideLayout->addLayout(wallRow);
+    auto *shadeLine=new QHBoxLayout;
+    auto *caption=new QLabel(tr("Wallpaper overlay"),sidebar);
+    auto *percent=new QLabel(QString::number(shade_)+"%",sidebar);
+    caption->setObjectName("ShadeText");
+    percent->setObjectName("ShadeText");
+    shadeLine->addWidget(caption);
+    shadeLine->addStretch();
+    shadeLine->addWidget(percent);
+    sideLayout->addLayout(shadeLine);
+    auto *level=new ShadeSlider(shade_,night_,sidebar);
+    connect(night,&QCheckBox::toggled,level,[level](bool on){level->dark=on;level->update();});
+    level->setToolTip(tr("Wallpaper overlay"));
+    level->setEnabled(!central->picture.isNull());
+    sideLayout->addWidget(level);
+    auto change=[this,central,level](QString path){
+        if (!central->load(path)) {
+            QMessageBox::warning(this,tr("Wallpaper…"),tr("Cannot read this picture."));
+            return;
+        }
+        wallpaper_=path;
+        QSettings("SwiftTools","SwiftDemoLauncher").setValue("wallpaper",path);
+        level->setEnabled(!path.isEmpty());
+        applyStyle();
+    };
+    connect(pick,&QPushButton::clicked,this,[this,change]{
+        QString path=QFileDialog::getOpenFileName(this,tr("Wallpaper…"),wallpaper_,"Images (*.jpg *.jpeg *.png *.bmp)");
+        if (!path.isEmpty()) change(path);
+    });
+    connect(reset,&QPushButton::clicked,this,[change]{change({});});
+    level->render=[central,percent](qreal v){
+        central->shade=v;
+        percent->setText(QString::number(qRound(v))+"%");
+        central->update();
+    };
+    auto *defer=new QTimer(level);
+    defer->setSingleShot(true);
+    connect(defer,&QTimer::timeout,this,[this]{
+        QSettings("SwiftTools","SwiftDemoLauncher").setValue("wallpaperShade",shade_);
+    });
+    connect(level,&QSlider::valueChanged,this,[this,defer](int v){shade_=v;defer->start(180);});
+
     auto *languageCaption = new QLabel(tr("Interface language"), sidebar);
     languageCaption->setObjectName(QStringLiteral("NavCaption"));
     sideLayout->addSpacing(10);
     sideLayout->addWidget(languageCaption);
-    languageCombo_ = new QComboBox(sidebar);
+    languageCombo_ = new ChoiceBox(sidebar);
     languageCombo_->setObjectName(QStringLiteral("LanguageCombo"));
     languageCombo_->addItem(tr("System default"), QStringLiteral("system"));
     languageCombo_->addItem(QStringLiteral("English"), QStringLiteral("en"));
@@ -563,8 +642,10 @@ void LauncherWindow::buildInterface()
 
     dropCard_ = new QFrame(replayPage);
     dropCard_->setObjectName(QStringLiteral("DropCard"));
-    auto *dropLayout = new QHBoxLayout(dropCard_);
-    dropLayout->setContentsMargins(18, 17, 18, 17);
+    auto *wrap = new QVBoxLayout(dropCard_);
+    auto *dropLayout = new QHBoxLayout;
+    wrap->addLayout(dropLayout);
+    dropLayout->setContentsMargins(6, 2, 6, 2);
     dropLayout->setSpacing(16);
     auto *fileIcon = new QLabel(dropCard_);
     fileIcon->setObjectName(QStringLiteral("DemoIcon"));
@@ -576,8 +657,10 @@ void LauncherWindow::buildInterface()
     fileCopy->setSpacing(3);
     fileCopy->addWidget(sectionEyebrow(tr("Choose Demo"), dropCard_));
     demoName_ = new QLabel(tr("Drop a Demo, ZIP, or Zstandard file here"), dropCard_);
+    demoName_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     demoName_->setObjectName(QStringLiteral("PrimaryText"));
     demoMeta_ = new QLabel(tr("Supports CS2 .dem, .zip, and .dem.zst files"), dropCard_);
+    demoMeta_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     demoMeta_->setObjectName(QStringLiteral("SecondaryText"));
     fileCopy->addWidget(demoName_);
     fileCopy->addWidget(demoMeta_);
@@ -588,6 +671,18 @@ void LauncherWindow::buildInterface()
     chooseDemoButton_->setIconSize(QSize(18, 18));
     connect(chooseDemoButton_, &QPushButton::clicked, this, &LauncherWindow::chooseDemo);
     dropLayout->addWidget(chooseDemoButton_);
+    library_ = new DemoLibrary(dropCard_);
+    library_->choose = [this](QString path){
+        demoPath_.clear();
+        demoName_->setText(tr("Choose Demo"));
+        demoMeta_->clear();
+        refreshState();
+        setDemoPath(path);
+    };
+    library_->renamed = [this](QString src,QString dst){
+        if (demoPath_==src) setDemoPath(dst,demoArchiveEntry_);
+    };
+    wrap->addWidget(library_);
     replay->addWidget(dropCard_);
 
     auto *actionCard = new QFrame(replayPage);
@@ -680,7 +775,7 @@ void LauncherWindow::buildInterface()
     stopButton_->setMinimumHeight(50);
     connect(stopButton_, &QPushButton::clicked, this, &LauncherWindow::stopWatchingDemo);
     actionRow->addWidget(stopButton_, 2);
-    actions->addLayout(actionRow);
+    actions->insertLayout(0, actionRow);
     replay->addWidget(actionCard);
     replay->addStretch(1);
 
@@ -688,7 +783,13 @@ void LauncherWindow::buildInterface()
     replayFooter->setObjectName(QStringLiteral("FooterText"));
     replayFooter->setAlignment(Qt::AlignCenter);
     replay->addWidget(replayFooter);
-    pages_->addWidget(replayPage);
+    auto *scroll = new QScrollArea(pages_);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(replayPage);
+    scroll->viewport()->setAutoFillBackground(false);
+    replayPage->setAutoFillBackground(false);
+    pages_->addWidget(scroll);
 
     auto *menuPage = new QWidget(pages_);
     menuPage->setObjectName(QStringLiteral("Page"));
@@ -1789,7 +1890,101 @@ void LauncherWindow::applyStyle()
             padding: 5px;
         }
     )CSS");
-    qApp->setStyleSheet(baseStyle + aboutStyle);
+    auto *bg=static_cast<Backdrop*>(centralWidget());
+    bg->dark=night_;
+    bg->shade=shade_;
+#if QT_VERSION >= QT_VERSION_CHECK(6,8,0)
+    qApp->styleHints()->setColorScheme(night_?Qt::ColorScheme::Dark:Qt::ColorScheme::Light);
+#endif
+    QPalette palette=qApp->style()->standardPalette();
+    if (!night_) {
+        for(auto r:{QPalette::Window,QPalette::Button,QPalette::Base,QPalette::ToolTipBase})
+            palette.setColor(r,QColor("#f8faff"));
+        for(auto r:{QPalette::Text,QPalette::WindowText,QPalette::ButtonText,QPalette::ToolTipText})
+            palette.setColor(r,QColor("#23354b"));
+        palette.setColor(QPalette::PlaceholderText,QColor("#64758a"));
+        palette.setColor(QPalette::Highlight,QColor("#dcecff"));
+        palette.setColor(QPalette::HighlightedText,QColor("#17457d"));
+    }
+    if (night_) {
+        for (auto role:{QPalette::Window,QPalette::Button,QPalette::Base,QPalette::ToolTipBase})
+            palette.setColor(role,QColor("#192435"));
+        for (auto role:{QPalette::Text,QPalette::WindowText,QPalette::ButtonText,QPalette::ToolTipText})
+            palette.setColor(role,QColor("#e5ecf7"));
+        palette.setColor(QPalette::PlaceholderText,QColor("#a4b6cc"));
+        palette.setColor(QPalette::Highlight,QColor("#265691"));
+        palette.setColor(QPalette::HighlightedText,Qt::white);
+    }
+    qApp->setPalette(palette);
+    QString css=baseStyle+aboutStyle+QStringLiteral(R"CSS(
+        QCheckBox#Night { color:#293649; font-size:14px; font-weight:600; padding:5px; }
+        QPushButton#Wallpaper, QTableWidget, QHeaderView::section { background:#ffffff; color:#24364a; border:1px solid #dde5ed; padding:4px; }
+        QPushButton#Wallpaper { border-radius:6px; min-height:23px; }
+        QPushButton#Wallpaper:hover { background:#dbeaff; }
+        QTableWidget { alternate-background-color:#f5f9ff; selection-background-color:#dbeaff; selection-color:#165091; padding:0px; }
+        QScrollArea,QStackedWidget#PageStack,QWidget#Page,QWidget#Root { background:transparent; }
+    )CSS");
+    if (night_) css=nightColors(css)+QStringLiteral(R"CSS(
+        QTableWidget { background:#101a28; alternate-background-color:#19273a; selection-background-color:#254d7f; selection-color:#f6f9ff; }
+        QHeaderView::section {background:#23334b;}
+        QFrame#Sidebar {background:#101926;}
+        QFrame#Card,QFrame#DropCard {background:#182335;}
+        QLineEdit,QComboBox {background:#1b2b41;color:#eaf3ff;border:1px solid #415572;padding:3px;border-radius:4px;}
+        QScrollBar:vertical {background:#111b29;width:11px;}
+        QScrollBar::handle:vertical {background:#475b75;border-radius:4px;min-height:22px;}
+        QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0px;}
+        QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:transparent;}
+    )CSS");
+    if (!bg->picture.isNull()) {
+        QString rgb=night_ ? "14,24,39" : "248,250,255";
+        css+=QString("QFrame#Sidebar{background:rgba(%1,205);} QFrame#Card,QFrame#DropCard{background:rgba(%1,165);} QTableWidget {background:rgba(%1,135);alternate-background-color:rgba(%1,170);}").arg(rgb);
+    }
+    css+="QPushButton#StopButton[live=true] {background:#1768c6;color:white;border:1px solid #458fee;} QPushButton#StopButton[live=true]:hover{background:#257de2;} QPushButton#StopButton[live=true]:disabled{background:#395171;color:#d2e0ef;}";
+    css+=QStringLiteral(R"CSS(
+        QWidget#Recordings QPushButton, QPushButton#Wallpaper, QWidget#Recordings QLineEdit,
+        QWidget#Recordings QComboBox, QComboBox#LanguageCombo {
+            background:%1; color:%2; border:1px solid %3; border-radius:7px;
+            min-height:29px; padding:1px 9px; font-size:13px;
+        }
+        QWidget#Recordings QPushButton:hover,QPushButton#Wallpaper:hover,
+        QWidget#Recordings QComboBox:hover,QWidget#Recordings QLineEdit:focus {background:%4;border-color:#639fe8;}
+        QWidget#Recordings QPushButton:disabled {color:%5;}
+        QComboBox QAbstractItemView {background:%1;color:%2;selection-background-color:%4;selection-color:%2;}
+        QComboBox::drop-down {border:0;width:19px;} QComboBox::down-arrow {image:none;width:0;height:0;}
+        QWidget#Recordings QComboBox {padding-right:22px;}
+        QLabel#ShadeText {color:%5;font-size:12px;padding:0 4px;}
+        QTableWidget {color:%2; border:1px solid %3;border-radius:6px;gridline-color:%3;}
+        QHeaderView::section {color:%2;background:%4;border:none;border-right:1px solid %3;padding:5px;}
+        QScrollBar:vertical {width:11px; background:transparent; margin:0;}
+        QScrollBar:horizontal {height:11px; background:transparent; margin:0;}
+        QScrollBar::handle:vertical {background:%6;min-height:26px;border-radius:3px;margin:1px 2px;}
+        QScrollBar::handle:horizontal {background:%6;min-width:26px;border-radius:3px;margin:2px 1px;}
+        QScrollBar::handle:hover {background:#699ddd;}
+        QScrollBar::add-line,QScrollBar::sub-line {width:0;height:0;background:transparent;border:0;}
+        QScrollBar::add-page,QScrollBar::sub-page,QAbstractScrollArea::corner {background:transparent;}
+    )CSS").arg(night_?"#1c2a40":"#ffffff",night_?"#deebfa":"#223750",
+        night_?"#354963":"#d6e0ec",night_?"#263b55":"#eaf2fc",
+        night_?"#a7bbd2":"#5b708b",night_?"#48617d":"#b7c9dd");
+    qApp->setStyleSheet(css);
+#ifdef Q_OS_WIN
+    using SetWindowAttribute=HRESULT (WINAPI *)(HWND,DWORD,LPCVOID,DWORD);
+    static auto setAttribute=reinterpret_cast<SetWindowAttribute>(
+        QLibrary::resolve("dwmapi","DwmSetWindowAttribute"));
+    const BOOL dark=night_;
+    auto syncTitle=[this,dark]{
+        if (!setAttribute || bool(dark)!=night_) return;
+        HWND hwnd=reinterpret_cast<HWND>(winId());
+        const COLORREF bar=dark?RGB(16,25,38):RGB(245,248,252);
+        const COLORREF ink=dark?RGB(232,240,252):RGB(35,53,75);
+        setAttribute(hwnd,20,&dark,sizeof(dark));
+        setAttribute(hwnd,35,&bar,sizeof(bar));
+        setAttribute(hwnd,36,&ink,sizeof(ink));
+        RedrawWindow(hwnd,nullptr,nullptr,RDW_FRAME|RDW_INVALIDATE);
+    };
+    syncTitle();
+    QTimer::singleShot(60,this,syncTitle);
+#endif
+    bg->update();
 }
 
 bool LauncherWindow::loadLanguage(const QString &language)
@@ -1849,6 +2044,7 @@ void LauncherWindow::changeLanguage(const QString &language)
 
     QWidget *oldCentral = takeCentralWidget();
     buildInterface();
+    applyStyle();
     if (oldCentral)
         oldCentral->deleteLater();
 
@@ -2080,6 +2276,7 @@ void LauncherWindow::setDemoPath(const QString &path, const QString &preferredAr
     }
 
     demoPath_ = info.absoluteFilePath();
+    library_->selectPath(demoPath_);
     demoArchiveEntry_ = selectedArchiveEntry;
     demoSize_ = selectedDemoSize;
     refreshDemoDetails();
@@ -2097,6 +2294,7 @@ void LauncherWindow::setDemoPath(const QString &path, const QString &preferredAr
 
 void LauncherWindow::refreshDemoDetails()
 {
+    demoName_->setToolTip(demoPath_);
     const QFileInfo info(demoPath_);
     if (!info.exists() || !info.isFile())
         return;
@@ -2153,6 +2351,7 @@ void LauncherWindow::startWatchingDemo()
     if (demoPreparationInProgress_)
         return;
 
+    if (playback_.active()) return;
     if (!paths_.isValid() || demoPath_.isEmpty()) {
         QMessageBox::warning(this, tr("Not ready"), tr("Choose a valid Demo and confirm the CS2 installation folder first."));
         return;
@@ -2178,7 +2377,7 @@ void LauncherWindow::startWatchingDemo()
     confirmation.setIcon(QMessageBox::Warning);
     confirmation.setWindowTitle(tr("Start Demo playback mode"));
     confirmation.setText(tr("CS2 will start in -insecure mode"));
-    QString confirmationDetail = tr("This session cannot be used for normal matchmaking. After watching, exit CS2 and return to the launcher to stop Demo playback.\n\nThe launcher does not change permanent Steam launch options.");
+    QString confirmationDetail = tr("This session cannot be used for normal matchmaking. To cancel or exit, use the stop button in this launcher.\n\nThe launcher does not change permanent Steam launch options.");
     if (!advancedLaunchOptionsText_.isEmpty())
         confirmationDetail += tr("\n\nAdditional launch options: %1").arg(advancedLaunchOptionsText_);
     confirmation.setInformativeText(confirmationDetail);
@@ -2200,6 +2399,7 @@ void LauncherWindow::startWatchingDemo()
     const QString voiceStage = tr("Analyzing Demo voice data... Large files may take a moment.");
     const QString launchStage = tr("Voice data is ready. Starting CS2...");
 
+    cancel_=false;
     demoPreparationInProgress_ = true;
     lastStatus_ = installStage;
     if (stateTimer_)
@@ -2211,17 +2411,32 @@ void LauncherWindow::startWatchingDemo()
         if (!window)
             return;
         QMetaObject::invokeMethod(window, [window, message]() {
-            if (!window || !window->demoPreparationInProgress_)
+            if (!window || !window->demoPreparationInProgress_ || window->cancel_)
                 return;
             window->lastStatus_ = message;
             window->statusLabel_->setText(message);
         }, Qt::QueuedConnection);
     };
 
+    const bool installedBefore=Cs2Manager::isOverrideInstalled(paths);
     auto *watcher = new QFutureWatcher<LauncherResult>(this);
-    connect(watcher, &QFutureWatcher<LauncherResult>::finished, this, [this, watcher]() {
-        const LauncherResult result = watcher->result();
+    connect(watcher, &QFutureWatcher<LauncherResult>::finished, this, [this, watcher, advancedLaunchArguments, installedBefore]() {
+        LauncherResult result = watcher->result();
         watcher->deleteLater();
+        if (cancel_) {
+            if (!Cs2Manager::isCs2Running() && (Cs2Manager::isSessionActive(paths_) || (!installedBefore && Cs2Manager::isOverrideInstalled(paths_))))
+                result=Cs2Manager::removeDemoSession(paths_);
+        } else if (result.ok) {
+            if (Cs2Manager::isCs2Running()) {
+                result=LauncherResult::failure(tr("CS2 is already running"));
+            } else {
+                playback_.begin(paths_.cs2Exe);
+                result=Cs2Manager::launchDemo(paths_,advancedLaunchArguments);
+                if (!result.ok) playback_.clear();
+                else library_->remember(demoPath_);
+            }
+        }
+        cancel_=false;
         demoPreparationInProgress_ = false;
         if (stateTimer_)
             stateTimer_->start();
@@ -2233,7 +2448,7 @@ void LauncherWindow::startWatchingDemo()
         demoPath,
         archiveEntry,
         trueViewEnabled,
-        advancedLaunchArguments,
+        cancel=&cancel_,
         vpk,
         installStage,
         stagingStage,
@@ -2241,28 +2456,49 @@ void LauncherWindow::startWatchingDemo()
         launchStage,
         reportStage
     ]() {
+        if (cancel->load()) return LauncherResult::success();
         reportStage(installStage);
         LauncherResult result = Cs2Manager::installOverride(paths, vpk);
         if (!result.ok)
             return result;
 
+        if (cancel->load()) return LauncherResult::success();
         reportStage(stagingStage);
         result = Cs2Manager::prepareDemoSession(paths, demoPath, archiveEntry, trueViewEnabled);
         if (!result.ok)
             return result;
 
+        if (cancel->load()) return LauncherResult::success();
         reportStage(voiceStage);
         result = Cs2Manager::prepareVoiceStatusData(paths);
         if (!result.ok)
             return result;
 
+        if (cancel->load()) return LauncherResult::success();
         reportStage(launchStage);
-        return Cs2Manager::launchDemo(paths, advancedLaunchArguments);
+        return LauncherResult::success();
     }));
 }
 
 void LauncherWindow::stopWatchingDemo()
 {
+    if (demoPreparationInProgress_) {
+        cancel_=true;
+        refreshState();
+        return;
+    }
+    if (playback_.active()) {
+        if (!playback_.stopping()) playback_.requestStop();
+        else if (playback_.delayed()) {
+            if (QMessageBox::question(this,tr("Force quit CS2"),
+                tr("CS2 has not exited. Force quit this playback? Unsaved game settings may be lost."),
+                QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes
+                && playback_.active() && !playback_.forceStop())
+                QMessageBox::warning(this,tr("Stop CS2"),tr("Could not close CS2. Check game permissions."));
+        }
+        refreshState();
+        return;
+    }
     if (Cs2Manager::isCs2Running()) {
         QMessageBox::warning(this, tr("Demo session is still active"), tr("Exit CS2 from the game menu and wait for the process to close completely before stopping Demo playback."));
         return;
@@ -2426,7 +2662,15 @@ void LauncherWindow::setSecurityState(const QString &state, const QString &title
 void LauncherWindow::refreshState()
 {
     const bool valid = paths_.isValid();
-    const bool running = valid && Cs2Manager::isCs2Running();
+    auto state=playback_.poll();
+    if (state==PlaybackProcess::Exited || state==PlaybackProcess::Timeout) {
+        const bool restore=state==PlaybackProcess::Exited && playback_.stopping();
+        playback_.clear();
+        if (restore && !Cs2Manager::isCs2Running()) showResult(Cs2Manager::removeDemoSession(paths_));
+        if (state==PlaybackProcess::Timeout)
+            QMessageBox::warning(this,tr("Stop CS2"),tr("No new CS2 process was verified. Check Steam before restoring."));
+    }
+    const bool running = valid && (playback_.active() || Cs2Manager::isCs2Running());
     const bool installed = valid && Cs2Manager::isOverrideInstalled(paths_);
     const bool active = valid && Cs2Manager::isSessionActive(paths_);
     const bool preparing = demoPreparationInProgress_;
@@ -2438,12 +2682,26 @@ void LauncherWindow::refreshState()
                                : installed ? tr("Installed and ready") : tr("Not installed · handled automatically at launch"));
     repolish(vpkStatus_);
 
+    library_->setEnabled(!preparing);
     chooseDemoButton_->setEnabled(!preparing && !active);
     chooseCs2Button_->setEnabled(!preparing && !running && !active);
     installButton_->setEnabled(!preparing && valid && !running && !active);
     startButton_->setEnabled(!preparing && valid && !demoPath_.isEmpty() && !running && !active);
     startButton_->setText(preparing ? tr("Preparing...") : tr("Start playback"));
-    stopButton_->setEnabled(!preparing && valid && !running && (active || installed));
+    const bool force=state==PlaybackProcess::Running && playback_.delayed();
+    stopButton_->setText(preparing ? (cancel_ ? tr("Canceling…") : tr("Cancel launch")) :
+        force ? tr("Force quit CS2") : playback_.stopping() ? tr("Stopping…") :
+        playback_.active() ? tr("Stop CS2") : tr("Stop and restore"));
+    stopButton_->setEnabled(preparing ? !cancel_ : playback_.active() ?
+        (!playback_.stopping() || force) : valid && !running && (active || installed));
+    const bool live=preparing || playback_.active();
+    quickStop_->setVisible(live);
+    quickStop_->setText(stopButton_->text());
+    quickStop_->setEnabled(stopButton_->isEnabled());
+    if (stopButton_->property("live").toBool()!=live) {
+        stopButton_->setProperty("live",live);
+        repolish(stopButton_);
+    }
     trueViewCheckBox_->setEnabled(!preparing && !running && !active);
     advancedOptionsDisclosure_->setEnabled(!preparing && !running && !active);
     languageCombo_->setEnabled(!preparing);
@@ -2452,7 +2710,11 @@ void LauncherWindow::refreshState()
 
     if (preparing) {
         setSecurityState(QStringLiteral("active"), tr("Preparing Demo"), tr("The launcher is copying and analyzing the Demo in the background. You can continue using the window."));
-        statusLabel_->setText(lastStatus_);
+        statusLabel_->setText(cancel_ ? tr("Launch canceled. Finishing the current file operation…") : lastStatus_);
+    } else if (playback_.active()) {
+        setSecurityState(QStringLiteral("active"),tr("Demo mode is active"),tr("CS2 is running with -insecure. Do not enter normal matchmaking. Exit the game after playback."));
+        statusLabel_->setText(playback_.stopping() ? tr("Waiting for CS2 to close before restoring files…") :
+            state==PlaybackProcess::Waiting ? tr("Waiting for Steam. You can stop now.") : tr("Stop CS2 here to restore the game and select another recording."));
     } else if (!valid) {
         setSecurityState(QStringLiteral("danger"), tr("Path required"), tr("No valid CS2 installation was found. Select Change to choose it manually."));
         statusLabel_->setText(lastStatus_);
@@ -2532,6 +2794,7 @@ void LauncherWindow::dropEvent(QDropEvent *event)
 
 void LauncherWindow::closeEvent(QCloseEvent *event)
 {
+    if (playback_.stopping()) { event->ignore(); return; }
     if (demoPreparationInProgress_) {
         QMessageBox::information(
             this,

@@ -877,7 +877,7 @@ LauncherResult Cs2Manager::inspectDemoArchive(const QString &archivePath, QList<
     return LauncherResult::success(QCoreApplication::translate("Cs2Manager", "The ZIP archive is ready."));
 }
 
-LauncherResult Cs2Manager::prepareDemoSession(const Cs2Paths &paths, const QString &demoPath, const QString &archiveEntry, bool trueViewEnabled)
+static LauncherResult stageSource(const QString &demoPath, const QString &archiveEntry, const QString &target)
 {
     const QFileInfo demoInfo(demoPath);
     if (!demoInfo.exists() || !demoInfo.isFile())
@@ -888,28 +888,28 @@ LauncherResult Cs2Manager::prepareDemoSession(const Cs2Paths &paths, const QStri
     const bool isZip = demoInfo.suffix().compare(QStringLiteral("zip"), Qt::CaseInsensitive) == 0;
     const bool isZstd = demoInfo.suffix().compare(QStringLiteral("zst"), Qt::CaseInsensitive) == 0;
     if (isDemo) {
-        if (!copyFileAtomically(demoInfo.absoluteFilePath(), stagedDemoPath(paths), &error))
+        if (!copyFileAtomically(demoInfo.absoluteFilePath(), target, &error))
             return LauncherResult::failure(error);
     } else if (isZip) {
         if (archiveEntry.isEmpty())
             return LauncherResult::failure(QCoreApplication::translate("Cs2Manager", "Choose a Demo from the ZIP archive first."));
-        const LauncherResult staged = stageArchiveDemo(demoInfo.absoluteFilePath(), archiveEntry, stagedDemoPath(paths));
+        const LauncherResult staged = stageArchiveDemo(demoInfo.absoluteFilePath(), archiveEntry, target);
         if (!staged.ok)
             return staged;
     } else if (isZstd) {
-        const QString indexer = findBundledVoiceIndexer();
+        const QString indexer = Cs2Manager::findBundledVoiceIndexer();
         if (indexer.isEmpty()) {
             return LauncherResult::failure(
                 QCoreApplication::translate("Cs2Manager", "The bundled Zstandard Demo decoder was not found. Reinstall Swift DemoUI Pro."));
         }
         const LauncherResult staged = runSessionTool(
             indexer,
-            buildZstdDemoArguments(demoInfo.absoluteFilePath(), stagedDemoPath(paths)),
+            Cs2Manager::buildZstdDemoArguments(demoInfo.absoluteFilePath(), target),
             QFileInfo(indexer).absolutePath(),
             QCoreApplication::translate("Cs2Manager", "Zstandard Demo decoder"));
         if (!staged.ok)
             return staged;
-        if (!QFileInfo::exists(stagedDemoPath(paths))) {
+        if (!QFileInfo::exists(target)) {
             return LauncherResult::failure(
                 QCoreApplication::translate("Cs2Manager", "The Zstandard Demo decoder did not create the staged Demo."));
         }
@@ -917,6 +917,16 @@ LauncherResult Cs2Manager::prepareDemoSession(const Cs2Paths &paths, const QStri
         return LauncherResult::failure(QCoreApplication::translate("Cs2Manager", "Select a valid .dem, .zip, or .zst file."));
     }
 
+    return LauncherResult::success();
+}
+
+LauncherResult Cs2Manager::prepareDemoSession(const Cs2Paths &paths, const QString &demoPath, const QString &archiveEntry, bool trueViewEnabled)
+{
+    const auto result = stageSource(demoPath,archiveEntry,stagedDemoPath(paths));
+    if (!result.ok) return result;
+    const QFileInfo demoInfo(demoPath);
+    const bool isZip = demoInfo.suffix().compare("zip",Qt::CaseInsensitive)==0;
+    const bool isZstd = demoInfo.suffix().compare("zst",Qt::CaseInsensitive)==0;
     if (!QDir().mkpath(QFileInfo(cfgPath(paths)).absolutePath()))
         return LauncherResult::failure(QCoreApplication::translate("Cs2Manager", "Unable to create the CS2 cfg folder."));
     QSaveFile cfg(cfgPath(paths));
